@@ -396,9 +396,15 @@ mod mode_tests {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
         write_file_keeping_mode(&file, b"new").unwrap();
         assert_eq!((std::fs::read_to_string(&file).unwrap().as_str(), mode(&file)), ("new", 0o640));
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4700)).unwrap();
-        write_file_keeping_mode(&file, b"newer").unwrap();
-        assert_eq!(mode(&file), 0o700);
+        // Some sandboxes (e.g. Nix on Linux) disallow setting the setuid bit (EPERM).
+        match std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4700)) {
+            Ok(()) => {
+                write_file_keeping_mode(&file, b"newer").unwrap();
+                assert_eq!(mode(&file), 0o700);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {}
+            Err(err) => panic!("unexpected error setting setuid mode: {err}"),
+        }
 
         // A new file is 0644, as in v2
         let new = gopath::join(&[&dir, "new.json"]);
